@@ -90,7 +90,7 @@ for f in *.json; do zweg --timezone-offset +09:00 "$f"; done
 
 ### Prerequisites
 
-- Go 1.25.3 or later
+- Go 1.27.5 or later
 
 ### Building
 
