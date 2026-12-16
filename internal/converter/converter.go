@@ -18,6 +18,8 @@ type Config struct {
 	Version         string
 	Creator         string
 	IncludeWaypoint bool
+	// OnProgress receives the number of successfully converted track points.
+	OnProgress func(int)
 }
 
 // DefaultConfig returns the default configuration.
@@ -94,6 +96,9 @@ func (c *GPXConverter) Convert(points []models.Point, trackName string) (*gpx.GP
 			HDOP: point.Ha,
 			VDOP: point.Va,
 		})
+		if c.config.OnProgress != nil {
+			c.config.OnProgress(i + 1)
+		}
 	}
 
 	track.TrkSeg = append(track.TrkSeg, segment)

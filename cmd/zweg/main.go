@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/chocoby/zweg/internal/cli"
+	"golang.org/x/term"
 )
 
 const (
@@ -21,7 +22,11 @@ var (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		msg := err.Error()
+		if term.IsTerminal(int(os.Stderr.Fd())) {
+			msg = cli.TerminalText(msg)
+		}
+		fmt.Fprintf(os.Stderr, "Error: %s\n", msg)
 		os.Exit(exitFailure)
 	}
 }

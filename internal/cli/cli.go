@@ -16,11 +16,12 @@ import (
 
 // CLI represents the command-line interface.
 type CLI struct {
-	reader    fileio.Reader
-	writer    fileio.Writer
-	converter converter.Converter
-	stdout    io.Writer
-	stderr    io.Writer
+	reader      fileio.Reader
+	writer      fileio.Writer
+	converter   converter.Converter
+	stdout      io.Writer
+	stderr      io.Writer
+	interactive bool
 }
 
 // Config holds CLI configuration.
@@ -46,16 +47,13 @@ func New(config *Config) *CLI {
 		config.Writer = fileio.NewGPXWriter("  ")
 	}
 
-	if config.Converter == nil {
-		config.Converter = converter.New(nil)
-	}
-
 	return &CLI{
-		reader:    config.Reader,
-		writer:    config.Writer,
-		converter: config.Converter,
-		stdout:    config.Stdout,
-		stderr:    config.Stderr,
+		interactive: isTerminal(config.Stdout) && isTerminal(config.Stderr),
+		reader:      config.Reader,
+		writer:      config.Writer,
+		converter:   config.Converter,
+		stdout:      config.Stdout,
+		stderr:      config.Stderr,
 	}
 }
 
@@ -117,16 +115,35 @@ func (c *CLI) generateOutputFilename(inputFile string, outputDir string, points 
 // If outputFile is empty, it will be auto-generated based on the track start time.
 // outputDir is used only when outputFile is not specified.
 // timezoneOffset is the timezone offset in seconds for GPX timestamps and filename generation.
-func (c *CLI) Run(inputFile, outputFile, outputDir, trackName string, timezoneOffset int) error {
+func (c *CLI) Run(inputFile, outputFile, outputDir, trackName string, timezoneOffset int) (err error) {
 	if inputFile == "" {
 		return fmt.Errorf("input file is required")
 	}
 
+	var display progress
+	var started time.Time
+	var inputSize string
+	if c.interactive {
+		started = time.Now()
+		display.out = c.stderr
+		inputSize = fileSize(inputFile)
+		display.start("Reading "+filepath.Base(inputFile)+inputSize, -1)
+		defer func() {
+			if err != nil {
+				display.finish("✗", display.stage)
+			}
+		}()
+	}
 	points, err := c.reader.Read(inputFile)
 	if err != nil {
 		return fmt.Errorf("failed to read input file: %w", err)
 	}
 
+	if c.interactive {
+		display.finish("✓", "Reading "+inputFile+inputSize)
+		// Path validation and directory creation are part of output preparation.
+		display.stage = "Writing"
+	}
 	if outputFile == "" {
 		outputFile, err = c.generateOutputFilename(inputFile, outputDir, points, timezoneOffset)
 		if err != nil {
@@ -159,16 +176,38 @@ func (c *CLI) Run(inputFile, outputFile, outputDir, trackName string, timezoneOf
 		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	gpxData, err := c.converter.Convert(points, trackName)
+	if c.interactive {
+		display.start("Converting", len(points))
+	}
+	conv := c.converter
+	if conv == nil {
+		cfg := converter.DefaultConfig()
+		if c.interactive {
+			cfg.OnProgress = display.update
+		}
+		conv = converter.New(cfg)
+	}
+	gpxData, err := conv.Convert(points, trackName)
 	if err != nil {
 		return fmt.Errorf("failed to convert data: %w", err)
 	}
 
+	if c.interactive {
+		display.finish("✓", pointsLabel(len(points)))
+		display.start("Writing "+filepath.Base(outputFile), -1)
+	}
 	if err := c.writer.Write(outputFile, gpxData); err != nil {
 		return fmt.Errorf("failed to write output file: %w", err)
 	}
 
-	if c.stdout != nil {
+	if c.interactive {
+		elapsed := time.Since(started)
+		display.finish("✓", "Writing "+outputFile+fileSize(outputFile))
+		_, _ = fmt.Fprintf(c.stderr, "\nDone in %.2fs\n", elapsed.Seconds())
+	} else if c.stdout != nil {
+		if isTerminal(c.stdout) {
+			outputFile = TerminalText(outputFile)
+		}
 		if _, err := fmt.Fprintf(c.stdout, "Successfully converted %d points to GPX: %s\n", len(points), outputFile); err != nil {
 			return fmt.Errorf("failed to write output message: %w", err)
 		}
