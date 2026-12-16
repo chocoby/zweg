@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/chocoby/zweg/internal/models"
@@ -283,5 +284,23 @@ func TestDefaultConfig(t *testing.T) {
 
 	if !config.IncludeWaypoint {
 		t.Error("Default IncludeWaypoint = false, want true")
+	}
+}
+
+func TestConversionProgress(t *testing.T) {
+	for _, tc := range []struct {
+		altitude string
+		want     []int
+		wantErr  bool
+	}{{"2", []int{1, 2, 3}, false}, {"bad", []int{1}, true}} {
+		t.Run(tc.altitude, func(t *testing.T) {
+			var got []int
+			cfg := DefaultConfig()
+			cfg.OnProgress = func(n int) { got = append(got, n) }
+			_, err := New(cfg).Convert([]models.Point{{Al: "1"}, {Al: tc.altitude}, {Al: "3"}}, "Track")
+			if (err != nil) != tc.wantErr || !slices.Equal(got, tc.want) {
+				t.Fatalf("counts %v, error %v, want %v, error %v", got, err, tc.want, tc.wantErr)
+			}
+		})
 	}
 }
